@@ -1680,7 +1680,7 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
     const nomeEmail = (usuarios, email) => Object.values(usuarios).find(u=>u.email===email)?.nome || email;
 
     /* ── ESTADO GLOBAL ── */
-    const APP_VERSAO = 'v36 · Sexo dos avatares';
+    const APP_VERSAO = 'v37 · Cristais dos artefatos';
     let _usuarios = {}, _trans = [], _config = {}, _inventario = {};
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-versao');
@@ -5838,6 +5838,8 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
       try {
         const snap=await db.ref('config/missoes').get();
         _artefatos=snap.exists()?snap.val():{};
+        // artefatos antigos guardam o valor em 'recompensa'
+        Object.values(_artefatos).forEach(a=>{ a.cristais ??= a.recompensa ?? 0; });
         _renderArtefatosConfig();
         _popularSelectArtefatos();
       } catch(e){ console.error('carregarArtefatosConfig:',e); }
