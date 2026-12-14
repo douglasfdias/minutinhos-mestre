@@ -508,6 +508,9 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
     .hist-det  { color:#666; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .hist-qtd  { font-weight:800; flex-shrink:0; }
     .s-pend { color:#e67e22; } .s-apro { color:#27ae60; } .s-repr { color:#e74c3c; }
+    .hist-dia { display:flex; justify-content:space-between; align-items:baseline; font-size:0.74rem; font-weight:800; color:#8a6d00; background:#faf5e4; border-radius:7px; padding:5px 9px; margin:12px 0 2px; }
+    .hist-dia:first-child { margin-top:0; }
+    .hist-dia small { font-size:0.66rem; font-weight:600; color:#b39b55; }
 
     /* ── SELECTS / INPUTS ── */
     select, input[type="number"], input[type="text"], input[type="email"] {
@@ -1681,8 +1684,51 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
     const fmtData  = iso  => { if(!iso)return'sem data'; const d=new Date(iso); return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); };
     const nomeEmail = (usuarios, email) => Object.values(usuarios).find(u=>u.email===email)?.nome || email;
 
+    /* ── HISTÓRICOS POR DIA: cabeçalho com a data, itens com a hora ── */
+    function histChaveDia(iso) {
+      if (!iso) return '';
+      const d = new Date(iso); if (isNaN(d)) return '';
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function histRotuloDia(chave) {
+      if (!chave) return 'Sem data';
+      const [a, m, dd] = chave.split('-').map(Number);
+      const dia = new Date(a, m - 1, dd), hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+      const n = Math.round((hoje - dia) / 86400000);
+      if (n === 0) return 'Hoje';
+      if (n === 1) return 'Ontem';
+      const op = { weekday: 'long', day: '2-digit', month: '2-digit' };
+      if (a !== hoje.getFullYear()) op.year = 'numeric';
+      const t = dia.toLocaleDateString('pt-BR', op);
+      return t.charAt(0).toUpperCase() + t.slice(1);
+    }
+    function histHora(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      return isNaN(d) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    }
+    // Agrupa mantendo a ordem recebida (mais recente primeiro): [{ chave, rotulo, itens }]
+    function histAgrupar(itens, getIso) {
+      const grupos = [];
+      itens.forEach(it => {
+        const k = histChaveDia(getIso(it));
+        let g = grupos[grupos.length - 1];
+        if (!g || g.chave !== k) { g = { chave: k, rotulo: histRotuloDia(k), itens: [] }; grupos.push(g); }
+        g.itens.push(it);
+      });
+      return grupos;
+    }
+    // HTML pronto: um cabeçalho por dia (com a quantidade de itens) seguido dos itens
+    function histPorDiaHTML(itens, getIso, renderItem, cls) {
+      let i = 0;
+      return histAgrupar(itens, getIso).map(g =>
+        `<div class="${cls}"><span>${g.rotulo}</span><small>${g.itens.length} ${g.itens.length === 1 ? 'item' : 'itens'}</small></div>` +
+        g.itens.map(it => renderItem(it, i++)).join('')
+      ).join('');
+    }
+
     /* ── ESTADO GLOBAL ── */
-    const APP_VERSAO = 'v38 · Taxa do Duolingo';
+    const APP_VERSAO = 'v39 · Históricos por dia';
     let _usuarios = {}, _trans = [], _config = {}, _inventario = {};
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-versao');
@@ -1834,11 +1880,11 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
       const d=document.getElementById('historico');
       if (!hs.length) { d.innerHTML='<div class="empty-msg">Sem histórico ainda.</div>'; return; }
       const ic={Leitura:'📖',Forja:'⚒️',Duolingo:'🦉',Gasto:'💸',Estorno:'↩️'};
-      d.innerHTML = hs.map(h => {
+      d.innerHTML = histPorDiaHTML(hs, h => h.data, h => {
         const sc=h.status==='Pendente'?'s-pend':h.status==='Aprovado'?'s-apro':'s-repr';
         const sn=h.tipo==='Gasto'?'−':'+';
-        return `<div class="hist-item"><span>${ic[h.tipo]||'•'}</span><span class="hist-nome">${nomeEmail(_usuarios,h.email)}</span><span class="hist-det">${h.detalhes||h.tipo}</span><span class="hist-qtd ${sc}">${sn}${h.quantidade}</span><span style="font-size:0.68rem;color:#bbb;margin-left:4px;white-space:nowrap">${fmtData(h.data)}</span></div>`;
-      }).join('');
+        return `<div class="hist-item"><span>${ic[h.tipo]||'•'}</span><span class="hist-nome">${nomeEmail(_usuarios,h.email)}</span><span class="hist-det">${h.detalhes||h.tipo}</span><span class="hist-qtd ${sc}">${sn}${h.quantidade}</span><span style="font-size:0.68rem;color:#bbb;margin-left:4px;white-space:nowrap">${histHora(h.data)||'sem data'}</span></div>`;
+      }, 'hist-dia');
     }
 
     function renderSels(gs) {
@@ -4687,13 +4733,13 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
       items = items.slice(0,40);
       if (!items.length) { div.innerHTML='<div class="empty-msg">Nenhuma transação encontrada.</div>'; return; }
       const ic={Leitura:'📖',Forja:'⚒️',Duolingo:'🦉',Gasto:'💸',Bonus:'🎁',Estorno:'↩️'};
-      div.innerHTML = items.map(t => {
+      div.innerHTML = histPorDiaHTML(items, t => t.data, t => {
         const dataAf = t.data_aferida ? t.data_aferida.substring(0,10) : (t.data||'').substring(0,10);
         return `<div class="trans-expandable" id="tr-wrap-${t._key}">
           <div class="trans-row" onclick="toggleEditTrans('${t._key}')">
             <div class="trans-info">
               <div class="trans-nome">${ic[t.tipo]||'•'} ${nomeEmail(_usuarios,t.email)} · ${t.detalhes||t.tipo} ${t.tipo==='Gasto'?'−':'+'}${t.quantidade}</div>
-              <div class="trans-det">${fmtData(t.data)}${t.data_aferida?' · Aferido: '+dataAf:''}</div>
+              <div class="trans-det">${histHora(t.data)||'sem data'}${t.data_aferida?' · Aferido: '+dataAf.split('-').reverse().join('/'):''}</div>
             </div>
             <span class="trans-status s-status-${t.status}">${t.status}</span>
             <button class="trans-del" onclick="event.stopPropagation();deletarTrans('${t._key}')">🗑</button>
@@ -4727,7 +4773,7 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
             </div>
           </div>
         </div>`;
-      }).join('');
+      }, 'hist-dia');
     }
 
     function toggleEditTrans(key) {
@@ -5628,9 +5674,9 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
         // Histórico
         const histEl=document.getElementById('lista-vouchers-hist');
         if(histEl) histEl.innerHTML = historico.length
-          ? historico.slice(0,20).map(v=>{ const nome=nomes[v.email]||v.email; const dt=new Date(v.timestamp_solicitacao).toLocaleDateString('pt-BR');
+          ? histPorDiaHTML(historico.slice(0,20), v=>v.timestamp_solicitacao, v=>{ const nome=nomes[v.email]||v.email; const dt=histHora(v.timestamp_solicitacao)||'sem data';
               const scls=v.status==='Expirado'?'vhs-expirado':v.status==='Recusado'?'vhs-recusado':'vhs-pendente';
-              return `<div class="voucher-hist-item"><span class="vh-nome">${nome}</span><span class="vh-det">${v.cristais} min &middot; ${dt}${v.fora_do_app?' &middot; 📝 fora do app':v.retroativo?' &middot; ⏪ retroativo':''}${v.cristais_devolvidos?' &middot; ↩️ '+v.cristais_devolvidos+' 💎 devolvidos':''}</span><span class="vh-status ${scls}">${v.status}</span></div>`;}).join('')
+              return `<div class="voucher-hist-item"><span class="vh-nome">${nome}</span><span class="vh-det">${v.cristais} min &middot; ${dt}${v.fora_do_app?' &middot; 📝 fora do app':v.retroativo?' &middot; ⏪ retroativo':''}${v.cristais_devolvidos?' &middot; ↩️ '+v.cristais_devolvidos+' 💎 devolvidos':''}</span><span class="vh-status ${scls}">${v.status}</span></div>`;}, 'hist-dia')
           : '<div class="empty-msg">Nenhum histórico.</div>';
 
         _atualizarBadgesPendentes();
