@@ -1230,6 +1230,8 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
           <div class="config-row"><span class="config-lbl"><img class="ico" src="https://douglasfdias.github.io/minutinhos/img/oraculo-cabeca.webp" alt="">Meta Duolingo semanal (min)</span><input id="cfg-duolingo" type="number" min="0"></div>
           <div class="config-row"><span class="config-lbl">⚡ Custo da Forja (energia)</span><input id="cfg-custo-forja" type="number" min="0"></div>
           <div class="config-row"><span class="config-lbl">💎 Ganho da Forja (cristais)</span><input id="cfg-ganho-forja" type="number" min="0"></div>
+          <div class="config-row"><span class="config-lbl"><img class="ico" src="https://douglasfdias.github.io/minutinhos/img/oraculo-cabeca.webp" alt="">Minutos de Duolingo por 1 cristal</span><input id="cfg-duo-taxa" type="number" min="1" step="1"></div>
+          <p class="card-hint" style="margin:4px 0 0">Vale para aprovações e créditos a partir de agora. A leitura segue a regra da Forja.</p>
           <p style="font-size:0.72rem;font-weight:700;color:#e67e22;margin:14px 0 8px">⭐ NÍVEIS</p>
           <div class="config-row"><span class="config-lbl">📊 XP por nível de modalidade (Leitura e Duolingo)</span><input id="cfg-xp-passo" type="number" min="50"></div>
           <p class="card-hint" style="margin:4px 0 0">O nível geral segue em 500 XP. 1 minuto aprovado = 1 XP.</p>
@@ -1680,7 +1682,7 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
     const nomeEmail = (usuarios, email) => Object.values(usuarios).find(u=>u.email===email)?.nome || email;
 
     /* ── ESTADO GLOBAL ── */
-    const APP_VERSAO = 'v37 · Cristais dos artefatos';
+    const APP_VERSAO = 'v38 · Taxa do Duolingo';
     let _usuarios = {}, _trans = [], _config = {}, _inventario = {};
     document.addEventListener('DOMContentLoaded', () => {
       const el = document.getElementById('app-versao');
@@ -1770,6 +1772,14 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
     }
 
     /* ── PENDENTES (Leitura e Duolingo) ── */
+    /* Taxa do Duolingo: quantos minutos valem 1 cristal (padrão 2).
+       O crédito continua em energia, na medida certa para a Forja dar 1 cristal a cada N minutos. */
+    function _duoTaxa() { return Number(_config.duolingo_min_por_cristal) || 2; }
+    function _energiaDuo(min) {
+      const custo = Number(_config.custo_forja) || 30, ganho = Number(_config.ganho_forja) || 10;
+      return Math.floor((Number(min) || 0) * custo / (ganho * _duoTaxa()) + 1e-9);
+    }
+
     function _minimoPend(tipo) {
       return tipo === 'Duolingo'
         ? (Number(_config.min_duolingo_diario) || 7)
@@ -1792,7 +1802,7 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
         const el = document.createElement('div'); el.className='pendente-item'; el.id='pend-'+p.key;
         const quando = p.data ? ' · '+fmtData(p.data) : '';
         el.innerHTML = `
-          <div class="p-info"><div class="p-nome">${_escapeM(p.nome)}</div><div class="p-det">${emoji} ${_escapeM(p.det||p.tipo||'')} · <b>${p.qtd} min</b>${quando}</div></div>
+          <div class="p-info"><div class="p-nome">${_escapeM(p.nome)}</div><div class="p-det">${emoji} ${_escapeM(p.det||p.tipo||'')} · <b>${p.qtd} min</b>${p.tipo === 'Duolingo' ? ' → ' + _energiaDuo(p.qtd) + ' ⚡' : ''}${quando}</div></div>
           <div class="p-btns">
             <button class="btn btn-ok" data-a="ok" title="Aprovar" aria-label="Aprovar">✓</button>
             <button class="btn btn-warn" data-a="edit" title="Editar minutos" aria-label="Editar">✎</button>
@@ -3355,29 +3365,31 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
             throw new Error(`A Ordem pede pelo menos ${minimo} minutos por registro.`);
           }
           const uSnap=await db.ref('usuarios/'+san(em)).get(), u=uSnap.val();
-          await db.ref('usuarios/'+san(em)).update({saldo_energia:Number(u.saldo_energia)+final});
+          const energia = ehDuo ? _energiaDuo(final) : final;
+          await db.ref('usuarios/'+san(em)).update({saldo_energia:Number(u.saldo_energia)+energia});
           const upd = { status:'Aprovado' };
+          if (ehDuo) upd.energia = energia;
           if (editado) { upd.quantidade = final; upd.quantidade_solicitada = orig; }
           await tRef.update(upd);
 
           let msg, pushMsg;
           if (!editado) {
-            msg     = ehDuo ? `O Mestre aprovou seu Duolingo! +${final} ⚡ creditados!`
-                            : `O Mestre aprovou ${nomeItem}! +${final} ⚡ creditados!`;
-            pushMsg = ehDuo ? `+${final} ⚡ pelo seu Duolingo!` : `+${final} ⚡ por ${nomeItem}!`;
+            msg     = ehDuo ? `O Mestre aprovou seu Duolingo! +${energia} ⚡ creditados!`
+                            : `O Mestre aprovou ${nomeItem}! +${energia} ⚡ creditados!`;
+            pushMsg = ehDuo ? `+${energia} ⚡ pelo seu Duolingo!` : `+${energia} ⚡ por ${nomeItem}!`;
           } else if (final < orig) {
-            msg     = ehDuo ? `O Mestre aprovou ${final} dos ${orig} minutos de Duolingo que você registrou! +${final} ⚡ creditados!`
-                            : `O Mestre aprovou ${final} dos ${orig} minutos que você registrou em ${nomeItem}! +${final} ⚡ creditados!`;
-            pushMsg = `Aprovou ${final} dos ${orig} min que você registrou. +${final} ⚡`;
+            msg     = ehDuo ? `O Mestre aprovou ${final} dos ${orig} minutos de Duolingo que você registrou! +${energia} ⚡ creditados!`
+                            : `O Mestre aprovou ${final} dos ${orig} minutos que você registrou em ${nomeItem}! +${energia} ⚡ creditados!`;
+            pushMsg = `Aprovou ${final} dos ${orig} min que você registrou. +${energia} ⚡`;
           } else {
-            msg     = ehDuo ? `O Mestre aprovou ${final} minutos de Duolingo (você tinha registrado ${orig})! +${final} ⚡ creditados!`
-                            : `O Mestre aprovou ${final} minutos em ${nomeItem} (você tinha registrado ${orig})! +${final} ⚡ creditados!`;
-            pushMsg = `Aprovou ${final} min (você registrou ${orig}). +${final} ⚡`;
+            msg     = ehDuo ? `O Mestre aprovou ${final} minutos de Duolingo (você tinha registrado ${orig})! +${energia} ⚡ creditados!`
+                            : `O Mestre aprovou ${final} minutos em ${nomeItem} (você tinha registrado ${orig})! +${energia} ⚡ creditados!`;
+            pushMsg = `Aprovou ${final} min (você registrou ${orig}). +${energia} ⚡`;
           }
           const tipoNotif = ehDuo ? 'duolingo_aprovado' : 'leitura_aprovada';
           const titulo    = `${icone} ${rotulo} Aprovad${ehDuo?'o':'a'}!`;
-          await db.ref('notificacoes/'+san(em)).push({tipo:tipoNotif,titulo,mensagem:msg,quantidade:final,pedido:orig,item:(ehDuo?'':(t.detalhes||'')),timestamp:new Date().toISOString()});
-          enviarPush(san(em), titulo, pushMsg, tipoNotif, { quantidade: final });
+          await db.ref('notificacoes/'+san(em)).push({tipo:tipoNotif,titulo,mensagem:msg,quantidade:final,energia,pedido:orig,item:(ehDuo?'':(t.detalhes||'')),timestamp:new Date().toISOString()});
+          enviarPush(san(em), titulo, pushMsg, tipoNotif, { quantidade: final, energia });
           toast(editado ? `📜 ${rotulo} aprovad${ehDuo?'o':'a'}: ${final} de ${orig} min.` : `📜 ${rotulo} aprovad${ehDuo?'o':'a'}! Selo entregue.`,'success');
         } else {
           await tRef.update({status:'Reprovado'});
@@ -3414,20 +3426,21 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
       if (min < minDuo) { toast(`⚠️ A Ordem pede pelo menos ${minDuo} minutos por sessão de Duolingo.`,'error'); return; }
       try {
         const snap=await db.ref('usuarios/'+san(email)).get(), u=snap.val();
-        await db.ref('usuarios/'+san(email)).update({saldo_energia:Number(u.saldo_energia)+min});
+        const energia = _energiaDuo(min);
+        await db.ref('usuarios/'+san(email)).update({saldo_energia:Number(u.saldo_energia)+energia});
         await db.ref('transacoes').push({
           data: new Date().toISOString(),
           data_aferida: dataAferida + 'T12:00:00',
-          email, tipo:'Duolingo', quantidade:min,
+          email, tipo:'Duolingo', quantidade:min, energia,
           detalhes:`Duolingo (Mestre) · ${dataAferida}`, status:'Aprovado'
         });
         await db.ref('notificacoes/'+san(email)).push({
           tipo:'duolingo', titulo:'🦉 Duolingo Creditado!',
-          mensagem:`O Mestre anotou +${min} minutos de Duolingo do dia ${dBRduo}! +${min} ⚡ para você!`,
-          quantidade:min, origem:'mestre', dataRef:dBRduo, timestamp:new Date().toISOString()
+          mensagem:`O Mestre anotou +${min} minutos de Duolingo do dia ${dBRduo}! +${energia} ⚡ para você!`,
+          quantidade:min, energia, origem:'mestre', dataRef:dBRduo, timestamp:new Date().toISOString()
         });
-        enviarPush(san(email), '🦉 Duolingo Creditado!', `+${min} min de Duolingo do dia ${dBRduo}! +${min} ⚡`, 'duolingo', { quantidade: min });
-        toast(`🦉 +${min} min de Duolingo para ${u.nome} (${dBRduo}). Energia entregue!`,'success');
+        enviarPush(san(email), '🦉 Duolingo Creditado!', `+${min} min de Duolingo do dia ${dBRduo}! +${energia} ⚡`, 'duolingo', { quantidade: min, energia });
+        toast(`🦉 +${min} min de Duolingo para ${u.nome} (${dBRduo}): +${energia} ⚡.`,'success');
         document.getElementById('val-duo').value='';
         dataEl.value = new Date().toISOString().substring(0,10);
       } catch(e) { toast('❌ '+e.message,'error'); }
@@ -4734,6 +4747,10 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
           status:     status,
           data_aferida: data ? data + 'T12:00:00' : null
         };
+        const antes = _trans.find(t => t._key === key);
+        if (antes && antes.tipo === 'Duolingo' && antes.energia != null && qtd !== Number(antes.quantidade)) {
+          updates.energia = _energiaDuo(qtd);
+        }
         await db.ref('transacoes/'+key).update(updates);
         // Update local state
         const idx = _trans.findIndex(t => t._key === key);
@@ -4760,6 +4777,7 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
       document.getElementById('cfg-custo-forja').value    = _config.custo_forja            || 30;
       document.getElementById('cfg-xp-passo').value       = _config.xp_passo_modalidade    || 250;
       document.getElementById('cfg-ganho-forja').value    = _config.ganho_forja            || 10;
+      document.getElementById('cfg-duo-taxa').value       = _duoTaxa();
       document.getElementById('cfg-min-leitura').value    = _config.min_leitura_diaria     || 15;
       document.getElementById('cfg-min-duo').value        = _config.min_duolingo_diario    || 7;
       document.getElementById('cfg-limite-tela').value    = _config.limite_tela_diario     || 120;
@@ -4773,6 +4791,7 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
           custo_forja:            Number(document.getElementById('cfg-custo-forja').value),
           xp_passo_modalidade:    Math.max(50, Number(document.getElementById('cfg-xp-passo').value) || 250),
           ganho_forja:            Number(document.getElementById('cfg-ganho-forja').value),
+          duolingo_min_por_cristal: Math.max(1, Math.floor(Number(document.getElementById('cfg-duo-taxa').value)) || 2),
           min_leitura_diaria:     Number(document.getElementById('cfg-min-leitura').value),
           min_duolingo_diario:    Number(document.getElementById('cfg-min-duo').value),
           limite_tela_diario:     Number(document.getElementById('cfg-limite-tela').value),
@@ -5195,7 +5214,7 @@ var m=/^https:\/\/i\.ibb\.co\/([^?#]+)/.exec(t.getAttribute('src')||'');if(m&&M[
                                 ? { moeda:'💎', sinal:1, q }
                                 : { moeda:'⚡', sinal:1, q };
         case 'Leitura':  return { moeda:'⚡', sinal: t.status==='Aprovado' ? 1 : 0, q };
-        case 'Duolingo': return { moeda:'⚡', sinal: t.status==='Aprovado' ? 1 : 0, q };   // Pendente/Reprovado não creditou energia
+        case 'Duolingo': return { moeda:'⚡', sinal: t.status==='Aprovado' ? 1 : 0, q: t.energia != null ? Number(t.energia) || 0 : q };   // Pendente/Reprovado não creditou energia
         default:         return { moeda:'',  sinal: 0, q };
       }
     }
